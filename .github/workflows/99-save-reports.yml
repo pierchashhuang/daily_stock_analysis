@@ -1,0 +1,37 @@
+name: 复盘报告存回仓库
+# 作用：主 workflow（每日股票分析）跑完后，自动把它生成的 reports/market_review_*.md 提交回本仓库，
+# 使报告成为仓库普通文件，供外部免登录读取（raw.githubusercontent.com）。
+
+on:
+  workflow_run:
+    workflows: ["每日股票分析"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+jobs:
+  save-reports:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 下载本次运行生成的报告
+        uses: actions/download-artifact@v5
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded
+
+      - name: 提交报告到仓库
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p reports
+          find downloaded -path "*/reports/*" -name "*.md" -exec cp {} reports/ \;
+          git add reports/ || true
+          if git diff --cached --quiet; then echo "无新报告，跳过提交"; exit 0; fi
+          git commit -m "auto: 大盘复盘 $(date +%F)"
+          git push
